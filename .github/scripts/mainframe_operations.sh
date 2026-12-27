@@ -2,6 +2,8 @@
 # mainframe_operations.sh - runs on the mainframe (z/OS UNIX)
 # The user ID comes from the workflow as the first parameter.
 ZOWE_USERNAME=$1
+READY=""
+FAILED=0
 
 # Find Java
 JAVA_HOME=/usr/lpp/java/J8.0_64
@@ -18,7 +20,25 @@ cd cobolcheck || exit 1
 echo "Changed to $(pwd)"
 chmod +x cobolcheck scripts/linux_gnucobol_run_tests
 
-run_cobolcheck() {
+# Copy a file into a library. Wait and try again if the library is in use.
+copy_file() {
+  try=1
+  while [ $try -le 6 ]; do
+    if cp "$1" "//'$2'"; then
+      echo "Copied $1 to $2"
+      return 0
+    fi
+    echo "Library is in use (try $try of 6), waiting 10 seconds"
+    sleep 10
+    try=$((try + 1))
+  done
+  echo "ERROR: copy to $2 failed"
+  FAILED=1
+  return 1
+}
+
+# Build the test program and copy it. The job is started later.
+build_test() {
   program=$1
   echo "===== $program ====="
 
@@ -30,37 +50,31 @@ run_cobolcheck() {
   # Move the old result away, so it is never used for the wrong program
   [ -f "CC##99.CBL" ] && mv -f "CC##99.CBL" "CC##99.OLD"
 
-  # Build the test program. CC##99.CBL is the real file name, do not change it.
+  # The NullPointerException after "Successfully generated" is normal on z/OS
   ./cobolcheck -p "$program"
 
   if [ ! -f "CC##99.CBL" ]; then
     echo "ERROR: CC##99.CBL was not created for $program"
+    FAILED=1
     return
   fi
 
-  if cp "CC##99.CBL" "//'${ZOWE_USERNAME}.CBL($program)'"; then
-    echo "Copied test program to CBL($program)"
-  else
-    echo "ERROR: copy to CBL($program) failed"
-    return
-  fi
-
-  if [ ! -f "$program.JCL" ]; then
-    echo "$program.JCL not found"
-    return
-  fi
-
-  if cp "$program.JCL" "//'${ZOWE_USERNAME}.JCL($program)'"; then
-    echo "Copied $program.JCL to JCL($program)"
-    submit "$program.JCL"
-    echo "Submitted job $program.JCL"
-  else
-    echo "ERROR: copy to JCL($program) failed"
-  fi
+  copy_file "CC##99.CBL" "${ZOWE_USERNAME}.CBL($program)" || return
+  copy_file "$program.JCL" "${ZOWE_USERNAME}.JCL($program)" || return
+  READY="$READY $program"
 }
 
+# 1. Build and copy all programs first
 for name in NUMBERS EMPPAY DEPTPAY; do
-  run_cobolcheck "$name"
+  build_test "$name"
+done
+
+# 2. Then start the jobs. A running job blocks the library for new copies.
+echo "===== JOBS ====="
+for name in $READY; do
+  submit "$name.JCL"
+  echo "Submitted job $name.JCL"
 done
 
 echo "Mainframe operations completed"
+exit $FAILED
