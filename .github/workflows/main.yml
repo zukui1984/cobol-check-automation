@@ -3,7 +3,7 @@ name: COBOL Check Automation
 # start after every push to main, or by hand with "Run workflow"
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 # never run two times at the same moment
