@@ -1,0 +1,40 @@
+name: COBOL Check Automation
+
+# start after every push to main, or by hand with "Run workflow"
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+# never run two times at the same moment
+concurrency:
+  group: mainframe
+
+jobs:
+  cobol-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the files from this repository
+        uses: actions/checkout@v5
+
+      - name: Install Zowe CLI
+        run: npm install -g @zowe/cli@latest
+
+      - name: Setup Mainframe Environment and Upload COBOL Check
+        env:
+          ZOWE_OPT_HOST: 204.90.115.200
+          ZOWE_OPT_PORT: 10443
+          ZOWE_OPT_USER: ${{ secrets.ZOWE_USERNAME }}
+          ZOWE_OPT_PASSWORD: ${{ secrets.ZOWE_PASSWORD }}
+          ZOWE_OPT_REJECT_UNAUTHORIZED: false
+          ZOWE_USERNAME: ${{ secrets.ZOWE_USERNAME }}
+        run: bash .github/scripts/zowe_operations.sh
+
+      # Java is not needed here, COBOL Check runs on the mainframe
+      - name: Run COBOL Check on Mainframe
+        env:
+          ZOWE_USERNAME: ${{ secrets.ZOWE_USERNAME }}
+          SSHPASS: ${{ secrets.ZOWE_PASSWORD }}
+        run: |
+          command -v sshpass || sudo apt-get install -y sshpass
+          sshpass -e ssh -o StrictHostKeyChecking=no "$ZOWE_USERNAME@204.90.115.200" "sh -s $ZOWE_USERNAME" < .github/scripts/mainframe_operations.sh

@@ -1,0 +1,4 @@
+# keep Unix line ends, otherwise the scripts fail on the mainframe
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.jar binary
